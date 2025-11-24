@@ -1,0 +1,806 @@
+openapi: 3.0.3
+
+info:
+  title: InCreator AI - Influencer Discovery API
+  description: |
+    REST API for discovering, searching, and analyzing influencers across Instagram, YouTube, TikTok, and X.
+    
+    **Features:**
+    - Multi-platform creator search with semantic and keyword matching
+    - AI-powered category classification and brand safety scoring
+    - Engagement metrics and audience analytics
+    - Cross-platform identity resolution
+    
+    **Authentication:**
+    All endpoints require an API key passed in the `X-API-Key` header.
+    
+  version: 1.0.0
+  contact:
+    name: InCreator AI Engineering
+    email: engineering@increator.ai
+  license:
+    name: Proprietary
+    
+servers:
+  - url: https://api.increator.ai/v1
+    description: Production
+  - url: https://api-staging.increator.ai/v1
+    description: Staging
+
+security:
+  - ApiKeyAuth: []
+
+tags:
+  - name: Creators
+    description: Search and retrieve creator profiles
+  - name: Analytics
+    description: Engagement metrics and trends
+  - name: Identity
+    description: Cross-platform identity resolution
+
+paths:
+  /creators/search:
+    post:
+      summary: Search creators with filters
+      description: |
+        Search for creators using semantic search, keyword matching, and multi-dimensional filters.
+        Supports pagination, sorting, and faceted navigation.
+        
+        **Rate Limit:** 100 requests per minute per API key
+        
+      tags:
+        - Creators
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+            examples:
+              basicSearch:
+                summary: Basic search with follower filter
+                value:
+                  query: "fitness influencers"
+                  filters:
+                    platforms: ["instagram", "youtube"]
+                    follower_range:
+                      min: 10000
+                      max: 100000
+                  limit: 20
+                  
+              advancedSearch:
+                summary: Advanced search with all filters
+                value:
+                  query: "sustainable fashion content creators"
+                  filters:
+                    platforms: ["instagram", "tiktok"]
+                    follower_range:
+                      min: 50000
+                      max: 500000
+                    location_countries: ["US", "CA", "GB"]
+                    categories: ["Fashion & Beauty"]
+                    min_engagement_rate: 0.03
+                    brand_safety_score: 0.8
+                    is_verified: true
+                  sort: "engagement_rate_desc"
+                  limit: 50
+                  offset: 0
+                  
+      responses:
+        '200':
+          description: Successful search results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+              example:
+                creators:
+                  - creator_id: "550e8400-e29b-41d4-a716-446655440000"
+                    unified_id: "unified-123"
+                    platform: "instagram"
+                    platform_handle: "fitnessguru"
+                    display_name: "Sarah Johnson"
+                    bio_text: "Certified personal trainer | Plant-based nutrition advocate"
+                    follower_count: 85000
+                    engagement_rate: 0.0425
+                    category_tags: ["Fitness & Health", "Food & Cooking"]
+                    brand_safety_score: 0.95
+                    location_country: "US"
+                    is_verified: true
+                    last_updated_at: "2024-11-20T10:30:00Z"
+                total_count: 1247
+                facets:
+                  platforms:
+                    instagram: 842
+                    youtube: 405
+                  categories:
+                    "Fitness & Health": 920
+                    "Food & Cooking": 327
+                  location_countries:
+                    US: 680
+                    CA: 245
+                    GB: 180
+                    
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+          
+  /creators/{creator_id}:
+    get:
+      summary: Get creator profile by ID
+      description: Retrieve detailed profile information for a specific creator
+      tags:
+        - Creators
+      parameters:
+        - $ref: '#/components/parameters/CreatorId'
+        - name: include_content
+          in: query
+          description: Include recent content samples
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Creator profile details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatorProfile'
+        '404':
+          $ref: '#/components/responses/NotFound'
+          
+    patch:
+      summary: Update creator metadata
+      description: Update custom metadata fields (tags, notes, internal rating)
+      tags:
+        - Creators
+      parameters:
+        - $ref: '#/components/parameters/CreatorId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                custom_tags:
+                  type: array
+                  items:
+                    type: string
+                  example: ["vip", "past-campaign"]
+                internal_rating:
+                  type: number
+                  minimum: 0
+                  maximum: 5
+                  example: 4.5
+                notes:
+                  type: string
+                  example: "Great engagement, audience aligns with brand values"
+      responses:
+        '200':
+          description: Creator updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatorProfile'
+                
+  /creators/{creator_id}/similar:
+    get:
+      summary: Find similar creators
+      description: |
+        Find creators similar to the given creator using vector embeddings.
+        Similarity is based on content themes, audience, and engagement patterns.
+      tags:
+        - Creators
+      parameters:
+        - $ref: '#/components/parameters/CreatorId'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: same_platform
+          in: query
+          description: Only return creators from the same platform
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: List of similar creators
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  creators:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CreatorSummary'
+                  similarity_scores:
+                    type: array
+                    items:
+                      type: number
+                    description: Cosine similarity scores (0-1) for each creator
+                    
+  /creators/{creator_id}/content:
+    get:
+      summary: Get creator's recent content
+      description: Retrieve recent posts, videos, or content from the creator
+      tags:
+        - Creators
+      parameters:
+        - $ref: '#/components/parameters/CreatorId'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+            maximum: 50
+        - name: content_type
+          in: query
+          schema:
+            type: string
+            enum: [post, video, story, reel, short]
+      responses:
+        '200':
+          description: Creator content list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ContentItem'
+                      
+  /creators/{creator_id}/analytics:
+    get:
+      summary: Get creator analytics and trends
+      description: Historical engagement metrics, follower growth, and posting patterns
+      tags:
+        - Analytics
+      parameters:
+        - $ref: '#/components/parameters/CreatorId'
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [7d, 30d, 90d, 1y]
+            default: 30d
+      responses:
+        '200':
+          description: Analytics data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatorAnalytics'
+                
+  /creators/batch:
+    post:
+      summary: Bulk fetch creators by IDs
+      description: Retrieve multiple creator profiles in a single request
+      tags:
+        - Creators
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                creator_ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                  maxItems: 100
+                  example: ["550e8400-e29b-41d4-a716-446655440000", "..."]
+      responses:
+        '200':
+          description: Batch of creator profiles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  creators:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CreatorProfile'
+                  not_found:
+                    type: array
+                    items:
+                      type: string
+                    description: Creator IDs that were not found
+                    
+  /creators/export:
+    post:
+      summary: Export creator list to CSV
+      description: Export search results to CSV for offline analysis
+      tags:
+        - Creators
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+      responses:
+        '200':
+          description: CSV file download
+          content:
+            text/csv:
+              schema:
+                type: string
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              example: "attachment; filename=creators_export_2024-11-24.csv"
+              
+  /identity/resolve:
+    post:
+      summary: Resolve cross-platform identity
+      description: |
+        Link creators across platforms based on matching signals.
+        Returns potential matches with confidence scores.
+      tags:
+        - Identity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                creator_ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                  description: Creator IDs to resolve
+                auto_link:
+                  type: boolean
+                  default: false
+                  description: Automatically link creators with >0.85 confidence
+      responses:
+        '200':
+          description: Identity resolution results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  matches:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        unified_id:
+                          type: string
+                          format: uuid
+                        creators:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              creator_id:
+                                type: string
+                                format: uuid
+                              platform:
+                                type: string
+                              match_confidence:
+                                type: number
+                              match_signals:
+                                type: object
+                                
+  /analytics/trends:
+    get:
+      summary: Get trending creators and categories
+      description: Discover creators with rapid growth or viral content
+      tags:
+        - Analytics
+      parameters:
+        - name: platform
+          in: query
+          schema:
+            type: string
+            enum: [instagram, youtube, tiktok, x, all]
+            default: all
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [24h, 7d, 30d]
+            default: 7d
+        - name: metric
+          in: query
+          schema:
+            type: string
+            enum: [follower_growth, engagement_spike, content_velocity]
+            default: follower_growth
+      responses:
+        '200':
+          description: Trending creators
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trending_creators:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/CreatorSummary'
+                        - type: object
+                          properties:
+                            growth_rate:
+                              type: number
+                            viral_posts:
+                              type: integer
+                              
+  /health:
+    get:
+      summary: API health check
+      description: Check API availability and service status
+      tags:
+        - System
+      security: []
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "healthy"
+                  timestamp:
+                    type: string
+                    format: date-time
+                  version:
+                    type: string
+                    example: "1.0.0"
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key for authentication
+      
+  parameters:
+    CreatorId:
+      name: creator_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Unique creator identifier
+      
+  schemas:
+    SearchRequest:
+      type: object
+      properties:
+        query:
+          type: string
+          description: Natural language search query
+          example: "fitness influencers focused on plant-based nutrition"
+        filters:
+          type: object
+          properties:
+            platforms:
+              type: array
+              items:
+                type: string
+                enum: [instagram, youtube, tiktok, x]
+              example: ["instagram", "youtube"]
+            follower_range:
+              type: object
+              properties:
+                min:
+                  type: integer
+                  minimum: 0
+                max:
+                  type: integer
+            location_countries:
+              type: array
+              items:
+                type: string
+              description: ISO 3166-1 alpha-2 country codes
+              example: ["US", "CA", "GB"]
+            categories:
+              type: array
+              items:
+                type: string
+              example: ["Fitness & Health", "Food & Cooking"]
+            min_engagement_rate:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: Minimum engagement rate (e.g., 0.03 = 3%)
+            brand_safety_score:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: Minimum brand safety score
+            is_verified:
+              type: boolean
+        sort:
+          type: string
+          enum:
+            - relevance
+            - follower_count_desc
+            - follower_count_asc
+            - engagement_rate_desc
+            - engagement_rate_asc
+            - recent_activity
+          default: relevance
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+        offset:
+          type: integer
+          minimum: 0
+          default: 0
+          
+    SearchResponse:
+      type: object
+      properties:
+        creators:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreatorSummary'
+        total_count:
+          type: integer
+          description: Total number of matching creators
+        facets:
+          type: object
+          description: Aggregated counts for filtering
+          additionalProperties:
+            type: object
+        execution_time_ms:
+          type: integer
+          description: Query execution time in milliseconds
+          
+    CreatorSummary:
+      type: object
+      properties:
+        creator_id:
+          type: string
+          format: uuid
+        unified_id:
+          type: string
+          format: uuid
+          nullable: true
+        platform:
+          type: string
+          enum: [instagram, youtube, tiktok, x]
+        platform_handle:
+          type: string
+        display_name:
+          type: string
+        bio_text:
+          type: string
+        profile_picture_url:
+          type: string
+          format: uri
+        follower_count:
+          type: integer
+        engagement_rate:
+          type: number
+        category_tags:
+          type: array
+          items:
+            type: string
+        brand_safety_score:
+          type: number
+        location_country:
+          type: string
+        is_verified:
+          type: boolean
+        last_updated_at:
+          type: string
+          format: date-time
+          
+    CreatorProfile:
+      allOf:
+        - $ref: '#/components/schemas/CreatorSummary'
+        - type: object
+          properties:
+            following_count:
+              type: integer
+            media_count:
+              type: integer
+            avg_likes:
+              type: integer
+            avg_comments:
+              type: integer
+            posting_frequency:
+              type: number
+              description: Posts per week
+            audience_demographics:
+              type: object
+              properties:
+                age_groups:
+                  type: object
+                  additionalProperties:
+                    type: number
+                genders:
+                  type: object
+                  additionalProperties:
+                    type: number
+                locations:
+                  type: object
+                  additionalProperties:
+                    type: number
+            audience_quality_score:
+              type: number
+            primary_language:
+              type: string
+            is_business_account:
+              type: boolean
+            last_post_at:
+              type: string
+              format: date-time
+            created_at:
+              type: string
+              format: date-time
+              
+    ContentItem:
+      type: object
+      properties:
+        content_id:
+          type: string
+        content_type:
+          type: string
+          enum: [post, video, story, reel, short]
+        url:
+          type: string
+          format: uri
+        caption:
+          type: string
+        media_url:
+          type: string
+          format: uri
+        thumbnail_url:
+          type: string
+          format: uri
+        published_at:
+          type: string
+          format: date-time
+        engagement:
+          type: object
+          properties:
+            likes:
+              type: integer
+            comments:
+              type: integer
+            shares:
+              type: integer
+            views:
+              type: integer
+              
+    CreatorAnalytics:
+      type: object
+      properties:
+        creator_id:
+          type: string
+          format: uuid
+        period:
+          type: string
+        metrics:
+          type: object
+          properties:
+            follower_growth:
+              type: object
+              properties:
+                absolute:
+                  type: integer
+                percentage:
+                  type: number
+            engagement_trend:
+              type: array
+              items:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  engagement_rate:
+                    type: number
+            posting_patterns:
+              type: object
+              properties:
+                avg_posts_per_week:
+                  type: number
+                best_posting_times:
+                  type: array
+                  items:
+                    type: string
+            top_performing_content:
+              type: array
+              items:
+                $ref: '#/components/schemas/ContentItem'
+                
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: object
+              nullable: true
+              
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: "INVALID_PARAMETERS"
+              message: "Invalid follower range: min must be less than max"
+              
+    Unauthorized:
+      description: Missing or invalid API key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: "UNAUTHORIZED"
+              message: "Invalid API key"
+              
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: "NOT_FOUND"
+              message: "Creator not found"
+              
+    RateLimitExceeded:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: "RATE_LIMIT_EXCEEDED"
+              message: "Rate limit of 100 requests per minute exceeded"
+      headers:
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+          description: Request limit per window
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+          description: Remaining requests in current window
+        X-RateLimit-Reset:
+          schema:
+            type: integer
+          description: Unix timestamp when the rate limit resets
